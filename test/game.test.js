@@ -1,0 +1,116 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createGame } from '../public/src/game.js';
+
+// Repeatable "random" numbers, so a test always plays out the same way.
+function seeded(seed) {
+  return () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+}
+
+function start(seed = 1) {
+  const game = createGame({ random: seeded(seed) });
+  game.resize(1180, 820);
+  const play = (seconds) => {
+    for (let i = 0; i < seconds * 60; i++) game.update(1 / 60);
+  };
+  return { game, play, ...game.state };
+}
+
+function eatFirstCane({ game, play }) {
+  game.touch(590 + 270 * (820 / 720), 410, 1);
+  game.release(1);
+  play(1.5);
+}
+
+function pressButton({ game, button }) {
+  const { x, y } = button();
+  game.touch(x, y, 9);
+  game.release(9);
+}
+
+test('touching a spot sends Fiery there', () => {
+  const s = start();
+  const x = s.fiery.x;
+  s.game.touch(300, 410, 1);
+  s.game.release(1);
+  s.play(1);
+  assert.ok(s.fiery.x < x - 100);
+});
+
+test('a candy cane gives the size power, and the button changes size', () => {
+  const s = start();
+  pressButton(s);
+  assert.equal(s.fiery.size, 'normal', 'no power yet');
+  eatFirstCane(s);
+  assert.equal(s.fiery.hasPower, true);
+  assert.equal(s.fiery.size, 'tiny');
+  pressButton(s);
+  assert.equal(s.fiery.size, 'big');
+  pressButton(s);
+  assert.equal(s.fiery.size, 'normal');
+});
+
+test('tapping anywhere on a candy cane picture gets it', () => {
+  const scale = 820 / 720;
+  for (const up of [0, 30, 62]) {
+    const s = start();
+    const x = 590 + 270 * scale;
+    const feet = 410 + (40 + 40) * scale; // the camera looks 40 above Fiery's feet
+    s.play(1);
+    s.game.touch(x, feet - up * scale, 1);
+    s.game.release(1);
+    s.play(1.5);
+    assert.ok(s.fiery.hasPower, `${up} up the cane`);
+  }
+});
+
+test('the wolf tackles normal Fiery, not tiny Fiery, and runs from big Fiery', () => {
+  for (const [size, expected] of [['normal', 'tackle'], ['tiny', 'wander'], ['big', 'flee']]) {
+    const s = start();
+    s.fiery.size = size;
+    s.wolf.x = s.fiery.x + 200;
+    s.wolf.y = s.fiery.y;
+    const seen = new Set();
+    for (let i = 0; i < 90; i++) {
+      s.game.update(1 / 60);
+      seen.add(s.wolf.mode);
+    }
+    assert.ok(seen.has(expected), `${size}: ${[...seen]}`);
+    if (size !== 'normal') assert.ok(!seen.has('tackle'), size);
+  }
+});
+
+test('Fiery normally wins, but not always', () => {
+  let wins = 0;
+  for (let seed = 1; seed <= 200; seed++) {
+    const s = start(seed * 7919);
+    s.wolf.x = s.fiery.x + 60;
+    s.wolf.y = s.fiery.y;
+    s.play(2.2);
+    assert.equal(s.wolf.mode, 'flee');
+    if (!s.fiery.dizzy) wins++;
+  }
+  assert.ok(wins > 140 && wins < 200, `${wins} of 200`);
+});
+
+test('ten minutes of wild tapping stays in the world, with changing weather', () => {
+  const s = start(5);
+  const random = seeded(99);
+  const kinds = new Set();
+  const modes = new Set();
+  for (let i = 0; i < 600; i++) {
+    s.game.touch(random() * 1180, random() * 820, i % 4);
+    if (random() < 0.7) s.game.release(i % 4);
+    s.play(1);
+    kinds.add(s.weather.kind);
+    modes.add(s.wolf.mode);
+    for (const who of [s.fiery, s.wolf]) {
+      assert.ok(who.x > 0 && who.x < s.WORLD.w && who.y > 0 && who.y < s.WORLD.h);
+    }
+  }
+  assert.ok(kinds.size >= 6, [...kinds].join());
+  assert.ok(modes.has('tackle') && modes.has('chase'), [...modes].join());
+});
