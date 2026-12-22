@@ -10,8 +10,10 @@ where possible. Blank means not decided yet; only the director fills it in.
 | What do you do with your finger? | Not decided. The first test uses: touch a spot and Fiery runs there, or hold and he follows. |
 | What are you trying to get or do? | No mission: free play. "He lives there by himself, but he really just does whatever he wants all the time and plays there. And like sometimes eats stuff." |
 | What happens when Fiery eats candy? | "He gets new powers", from special candies. First one: a candy cane lets him shape-shift. (Heard as "Candy King" and "shift change": check with the director, who hasn't corrected "candy cane" yet.) "He turns like really small, but then he can turn way big whenever he wants to see if other predators are coming." |
+| How does Fiery use his fire? | A button makes him breathe fire. It melts ice and makes the wolf run away. |
 | What gets in the way? | A cotton candy wolf. (Heard as "a candy floss. Off." They are "very good enemies": they "just start tackling, but Fiery normally wins because the wolf doesn't have much powers". The wolf's only power is changing the weather. "He can do every kind of weather, even other silly weathers.") |
-| What happens when you win? | |
+| How do you win? | Asked for "a point of the game, like winner or something". Our idea: melt the ice with fire and collect all five rainbow candies. |
+| What happens when you win? | Our idea: Fiery gets a crown and a star party, and can play again. |
 | What does it sound like? | |
 | What is the game called? | Not decided. Working title: Fiery the Fire Tiger. |
 

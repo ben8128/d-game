@@ -27,6 +27,14 @@ const HOWL_EVERY = 16;
 const REGROW = 10;
 const BUTTON = 62;
 
+// How to win: melt the ice with fire and collect every rainbow candy inside.
+const MELT_SECONDS = 1;
+const SINGE_SECONDS = 0.3; // how much fire makes the wolf run away
+const PUFF = 0.6; // the shortest breath of fire, for a quick tap
+const FLAME_SPEED = 560;
+const PARTY_SECONDS = 7;
+const PRIZES = [[0.4, 0.51], [0.13, 0.22], [0.84, 0.2], [0.17, 0.85], [0.85, 0.86]];
+
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -40,12 +48,18 @@ export function createGame({ random = Math.random } = {}) {
   const fiery = {
     x: WORLD.w / 2, y: WORLD.h / 2, facing: 1, walk: 0,
     size: 'normal', scale: 1, hasPower: false, dizzy: 0, chewing: 0,
+    fire: 0, crowned: false,
   };
   const wolf = {
     x: fiery.x + 1000, y: fiery.y - 500, facing: -1, walk: 0,
-    mode: 'wander', timer: 0, goal: null, howlIn: 10, howling: 0,
+    mode: 'wander', timer: 0, goal: null, howlIn: 10, howling: 0, heat: 0,
   };
   const weather = createWeather(random);
+
+  const prizes = PRIZES.map(([x, y]) => ({
+    x: x * WORLD.w + (random() - 0.5) * 80, y: y * WORLD.h, melted: 0, got: false,
+  }));
+  const nearPrize = (thing, gap) => prizes.some((p) => distance(p, thing) < gap);
 
   const patches = Array.from({ length: 45 }, () => ({
     ...spot(), r: 80 + random() * 170, color: pick(['#d3f7e2', '#ffe0ee', '#fff3c4']),
@@ -53,25 +67,35 @@ export function createGame({ random = Math.random } = {}) {
   const decor = Array.from({ length: 75 }, () => ({
     ...spot(), kind: pick(['lollipop', 'gumdrop', 'gumdrop', 'iceCream']),
     color: pick(COLORS), size: 0.75 + random() * 0.6, wobble: 0, shaking: 0, touching: false,
-  })).filter((d) => distance(d, fiery) > 220);
+  })).filter((d) => distance(d, fiery) > 220 && !nearPrize(d, 230));
   const treats = Array.from({ length: 62 }, (_, i) => ({
     ...spot(), color: pick(COLORS), kind: Math.floor(random() * 3), special: i < 7, gone: 0,
-  })).filter((t) => distance(t, fiery) > 150);
+  })).filter((t) => distance(t, fiery) > 150 && !nearPrize(t, 110));
   // The first candy cane is close by, so it gets found right away.
   treats.push({ x: fiery.x + 270, y: fiery.y + 40, special: true, gone: 0 });
 
   const sparks = [];
+  const flames = [];
   const camera = { x: fiery.x, y: fiery.y, zoom: 1 };
   let width = 1;
   let height = 1;
   let time = 0;
   let target = null; // where Fiery is going
   let finger = null; // the finger that steers: always the newest one
+  let fireFinger = null; // the finger holding the fire button
+  let nextWhoosh = 0;
+  let party = 0;
   let touched = false;
+  let usedFire = false;
   let usedButton = false;
 
   const zoomFor = (size) => (Math.min(width, height) / VIEW) * SIZES[size].zoom;
-  const button = () => ({ x: width - BUTTON - 34, y: height - BUTTON - 38 });
+  const fireButton = () => ({ x: width - BUTTON - 34, y: height - BUTTON - 38 });
+  const button = () => ({ x: fireButton().x, y: fireButton().y - 160 });
+  const againButton = () => ({ x: BUTTON + 34, y: height - BUTTON - 38 });
+  const pressed = (b, x, y) => Math.hypot(x - b.x, y - b.y) < BUTTON + 14;
+  const won = () => prizes.every((p) => p.got);
+  const reachOfFire = () => 120 + 130 * fiery.scale;
   const toWorld = (x, y) => ({
     x: camera.x + (x - width / 2) / camera.zoom,
     // Fiery stands on his spot, so aim lower to put his middle under the finger.
@@ -111,9 +135,14 @@ export function createGame({ random = Math.random } = {}) {
     fiery.scale += (SIZES[fiery.size].scale - fiery.scale) * Math.min(1, dt * 7);
     fiery.chewing = Math.max(0, fiery.chewing - dt);
     fiery.dizzy = Math.max(0, fiery.dizzy - dt);
-    if (wolf.mode === 'tackle' || fiery.dizzy) return;
+    if (wolf.mode === 'tackle' || fiery.dizzy) {
+      fiery.fire = 0;
+      return;
+    }
     if (finger) target = toWorld(finger.x, finger.y);
     if (target && !run(fiery, target, FIERY_SPEED, dt) && !finger) target = null;
+
+    breatheFire(dt);
 
     const reach = 46 + 24 * fiery.scale;
     for (const t of treats) {
@@ -132,6 +161,19 @@ export function createGame({ random = Math.random } = {}) {
         }
       }
     }
+    for (const p of prizes) {
+      if (p.got || p.melted < 1 || distance(p, fiery) > reach) continue;
+      p.got = true;
+      fiery.chewing = 0.6;
+      sparkle(p.x, p.y - 40, 30);
+      if (won()) {
+        party = PARTY_SECONDS;
+        fiery.crowned = true;
+        sounds.party();
+      } else {
+        sounds.prize();
+      }
+    }
     for (const d of decor) {
       const touching = distance(d, fiery) < 50 * d.size + 15 * fiery.scale;
       if (touching && !d.touching) {
@@ -140,6 +182,60 @@ export function createGame({ random = Math.random } = {}) {
       }
       d.touching = touching;
     }
+  }
+
+  // Fire aims itself at the closest ice or wolf, so little fingers needn't.
+  function fireTarget() {
+    const all = prizes.filter((p) => p.melted < 1);
+    if (wolf.mode !== 'flee') all.push(wolf);
+    return all
+      .filter((t) => distance(t, fiery) < reachOfFire())
+      .sort((a, b) => distance(a, fiery) - distance(b, fiery))[0];
+  }
+
+  function breatheFire(dt) {
+    fiery.fire = Math.max(fireFinger === null ? 0 : 0.1, fiery.fire - dt);
+    if (!fiery.fire) return;
+    const aim = fireTarget();
+    if (aim) fiery.facing = Math.sign(aim.x - fiery.x) || 1;
+    const mouth = {
+      x: fiery.x + 38 * fiery.scale * fiery.facing, y: fiery.y - 49 * fiery.scale,
+    };
+    const angle = aim
+      ? Math.atan2(aim.y - 45 - mouth.y, aim.x - mouth.x)
+      : (fiery.facing > 0 ? 0 : Math.PI);
+    const a = angle + (random() - 0.5) * 0.4;
+    flames.push({
+      ...mouth, vx: Math.cos(a) * FLAME_SPEED, vy: Math.sin(a) * FLAME_SPEED,
+      age: 0, life: reachOfFire() / FLAME_SPEED, r: 14 + 12 * fiery.scale,
+    });
+    nextWhoosh -= dt;
+    if (nextWhoosh <= 0) {
+      nextWhoosh = 0.3;
+      sounds.fire();
+    }
+    if (aim === wolf) {
+      wolf.heat += dt;
+      if (wolf.heat > SINGE_SECONDS) {
+        wolf.mode = 'flee';
+        wolf.timer = WOLF_RESTS;
+        sounds.shrink();
+        sparkle(wolf.x, wolf.y - 50, 25, ['#ffb3dc', '#9fdcff', '#fff']);
+      }
+    } else if (aim) {
+      aim.melted = Math.min(1, aim.melted + dt / MELT_SECONDS);
+      if (aim.melted === 1) {
+        sounds.melt();
+        sparkle(aim.x, aim.y - 50, 25, ['#d8f2ff', '#9fdcff', '#fff']);
+      }
+    }
+  }
+
+  function playAgain() {
+    for (const p of prizes) Object.assign(p, { melted: 0, got: false });
+    fiery.crowned = false;
+    party = 0;
+    sounds.power();
   }
 
   function endTackle() {
@@ -157,6 +253,7 @@ export function createGame({ random = Math.random } = {}) {
   }
 
   function updateWolf(dt) {
+    if (wolf.mode === 'flee') wolf.heat = 0;
     wolf.howling = Math.max(0, wolf.howling - dt);
     wolf.timer = Math.max(0, wolf.timer - dt);
     const far = distance(wolf, fiery);
@@ -238,6 +335,12 @@ export function createGame({ random = Math.random } = {}) {
       if (t.gone > 0) continue;
       add(t, 1, 18, () => (t.special ? art.drawCane(ctx, time) : art.drawTreat(ctx, t)));
     }
+    for (const p of prizes) {
+      if (p.got) continue;
+      add(p, 1, 40, () => (p.melted < 1
+        ? art.drawIce(ctx, p.melted, time)
+        : art.drawPrize(ctx, 0, -42 + Math.sin(time * 4) * 7, 30)));
+    }
     if (wolf.mode === 'tackle') {
       add({ x: (fiery.x + wolf.x) / 2, y: Math.max(fiery.y, wolf.y) }, 1, 90,
         () => art.drawTackle(ctx, time));
@@ -247,6 +350,7 @@ export function createGame({ random = Math.random } = {}) {
       }), wolf.facing);
       add(fiery, fiery.scale, 42, () => art.drawFiery(ctx, {
         walk: fiery.walk, time, dizzy: fiery.dizzy > 0, chewing: fiery.chewing > 0,
+        breathing: fiery.fire > 0, crowned: fiery.crowned,
       }), fiery.facing);
     }
     things.sort((a, b) => a.y - b.y);
@@ -258,6 +362,7 @@ export function createGame({ random = Math.random } = {}) {
       t.paint();
       ctx.restore();
     }
+    for (const f of flames) art.drawFlame(ctx, f, f.age / f.life);
     if (fiery.dizzy) {
       for (let i = 0; i < 4; i++) {
         const a = time * 5 + (i * Math.PI) / 2;
@@ -282,29 +387,115 @@ export function createGame({ random = Math.random } = {}) {
     }
   }
 
-  // The size button shows Fiery the way he will look next.
-  function drawButton(ctx) {
-    const { x, y } = button();
+  function drawButton(ctx, { x, y }, color, pulse, paint) {
     ctx.save();
     ctx.translate(x, y);
-    if (!usedButton) ctx.scale(1 + Math.sin(time * 5) * 0.07, 1 + Math.sin(time * 5) * 0.07);
-    ctx.fillStyle = '#e8264f';
+    if (pulse) ctx.scale(1 + Math.sin(time * 6) * 0.08, 1 + Math.sin(time * 6) * 0.08);
+    ctx.fillStyle = color;
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 8;
     ctx.beginPath();
     ctx.arc(0, 0, BUTTON, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    const scale = { tiny: 0.32, normal: 0.6, big: 0.92 }[SIZES[fiery.size].next];
-    ctx.scale(scale, scale);
-    ctx.translate(-4, 52);
-    art.drawFiery(ctx, { time });
+    paint();
+    ctx.restore();
+  }
+
+  function drawButtons(ctx) {
+    // Fire throbs until it has been tried, and whenever there is ice to melt.
+    const icy = prizes.includes(fireTarget());
+    drawButton(ctx, fireButton(), '#5b2a86', !usedFire || icy, () => art.drawFireIcon(ctx));
+    if (fiery.hasPower) {
+      drawButton(ctx, button(), '#e8264f', !usedButton, () => {
+        // Shows Fiery the way he will look next.
+        const scale = { tiny: 0.32, normal: 0.6, big: 0.92 }[SIZES[fiery.size].next];
+        ctx.scale(scale, scale);
+        ctx.translate(-4, 52);
+        art.drawFiery(ctx, { time });
+      });
+    }
+    if (won()) {
+      drawButton(ctx, againButton(), '#2fae66', party <= 0, () => {
+        ctx.lineWidth = 11;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(0, 0, 27, -0.4, Math.PI * 1.5);
+        ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.moveTo(-2, -46);
+        ctx.lineTo(22, -27);
+        ctx.lineTo(-2, -8);
+        ctx.fill();
+      });
+    }
+  }
+
+  // Along the top: one place for each rainbow candy.
+  function drawTray(ctx) {
+    const gap = 62;
+    const left = width / 2 - (gap * (prizes.length - 1)) / 2;
+    const found = prizes.filter((p) => p.got).length;
+    prizes.forEach((_, i) => {
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.beginPath();
+      ctx.arc(left + i * gap, 58, 27, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = i < found ? 1 : 0.18;
+      art.drawPrize(ctx, left + i * gap, 58, 21);
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  // An arrow at the edge of the screen, pointing to the closest rainbow candy.
+  function drawArrow(ctx) {
+    const next = prizes.filter((p) => !p.got)
+      .sort((a, b) => distance(a, fiery) - distance(b, fiery))[0];
+    if (!next) return;
+    const x = (next.x - camera.x) * camera.zoom;
+    const y = (next.y - 45 - camera.y) * camera.zoom;
+    const halfW = width / 2 - 70;
+    const halfH = height / 2 - 130;
+    const shrink = Math.min(halfW / Math.abs(x), halfH / Math.abs(y));
+    if (shrink >= 1) return;
+    ctx.save();
+    ctx.translate(width / 2 + x * shrink, height / 2 + y * shrink);
+    art.drawPrize(ctx, 0, 0, 24);
+    ctx.rotate(Math.atan2(y, x));
+    ctx.translate(38 + Math.sin(time * 6) * 5, 0);
+    ctx.fillStyle = '#5b2a86';
+    ctx.beginPath();
+    ctx.moveTo(0, -17);
+    ctx.lineTo(24, 0);
+    ctx.lineTo(0, 17);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawParty(ctx) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, party);
+    for (let i = 0; i < 60; i++) {
+      const x = ((i * 0.618) % 1) * width + Math.sin(time * 2 + i) * 20;
+      const y = ((i * 0.37 + time * (0.2 + (i % 5) * 0.04)) % 1) * height;
+      art.drawStar(ctx, x, y, 10 + (i % 4) * 4, COLORS[i % COLORS.length]);
+    }
+    art.drawCrown(ctx, width / 2, height * 0.3, 2.6 + Math.sin(time * 6) * 0.2);
+    ctx.font = `900 ${Math.min(96, width / 8)}px ui-rounded, system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 16;
+    ctx.strokeStyle = '#fff';
+    ctx.fillStyle = '#e8264f';
+    ctx.strokeText('YOU WIN!', width / 2, height * 0.3 + 100);
+    ctx.fillText('YOU WIN!', width / 2, height * 0.3 + 100);
     ctx.restore();
   }
 
   return {
     // For tests.
-    state: { fiery, wolf, treats, weather, WORLD, button },
+    state: { fiery, wolf, treats, prizes, weather, WORLD, button, fireButton, againButton },
 
     resize(w, h) {
       width = Math.max(1, w);
@@ -314,10 +505,20 @@ export function createGame({ random = Math.random } = {}) {
     },
     touch(x, y, id) {
       touched = true;
-      const b = button();
-      if (fiery.hasPower && Math.hypot(x - b.x, y - b.y) < BUTTON + 14) {
+      if (fireFinger === id) fireFinger = null; // in case its release got lost
+      if (pressed(fireButton(), x, y)) {
+        usedFire = true;
+        fireFinger = id;
+        fiery.fire = PUFF;
+        return;
+      }
+      if (fiery.hasPower && pressed(button(), x, y)) {
         usedButton = true;
         if (wolf.mode !== 'tackle') changeSize(SIZES[fiery.size].next);
+        return;
+      }
+      if (won() && pressed(againButton(), x, y)) {
+        playAgain();
         return;
       }
       finger = { x, y, id };
@@ -326,6 +527,7 @@ export function createGame({ random = Math.random } = {}) {
       if (finger?.id === id) finger = { x, y, id };
     },
     release(id) {
+      if (fireFinger === id) fireFinger = null;
       if (finger?.id !== id) return;
       target = toWorld(finger.x, finger.y);
       finger = null;
@@ -336,6 +538,14 @@ export function createGame({ random = Math.random } = {}) {
       updateWolf(dt);
       updateCamera(dt);
       weather.update(dt, width, height);
+      party = Math.max(0, party - dt);
+      for (let i = flames.length - 1; i >= 0; i--) {
+        const f = flames[i];
+        f.x += f.vx * dt;
+        f.y += f.vy * dt;
+        f.age += dt;
+        if (f.age >= f.life) flames.splice(i, 1);
+      }
       for (const d of decor) {
         d.shaking = Math.max(0, d.shaking - dt);
         d.wobble = Math.sin(d.shaking * 28) * d.shaking * 0.22;
@@ -357,7 +567,10 @@ export function createGame({ random = Math.random } = {}) {
       drawWorld(ctx);
       ctx.restore();
       weather.draw(ctx, width, height);
-      if (fiery.hasPower) drawButton(ctx);
+      drawArrow(ctx);
+      drawTray(ctx);
+      if (party) drawParty(ctx);
+      drawButtons(ctx);
     },
   };
 }

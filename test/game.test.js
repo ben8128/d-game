@@ -103,8 +103,9 @@ test('ten minutes of wild tapping stays in the world, with changing weather', ()
   const modes = new Set();
   for (let i = 0; i < 600; i++) {
     s.game.touch(random() * 1180, random() * 820, i % 4);
-    if (random() < 0.7) s.game.release(i % 4);
-    s.play(1);
+    s.play(0.3);
+    s.game.release(i % 4);
+    s.play(0.7);
     kinds.add(s.weather.kind);
     modes.add(s.wolf.mode);
     for (const who of [s.fiery, s.wolf]) {
@@ -113,4 +114,54 @@ test('ten minutes of wild tapping stays in the world, with changing weather', ()
   }
   assert.ok(kinds.size >= 6, [...kinds].join());
   assert.ok(modes.has('tackle') && modes.has('chase'), [...modes].join());
+});
+
+function holdFire({ game, play, fireButton }, seconds) {
+  const { x, y } = fireButton();
+  game.touch(x, y, 7);
+  play(seconds);
+  game.release(7);
+}
+
+test('a tap on the fire button is one short puff', () => {
+  const s = start();
+  holdFire(s, 0);
+  s.play(0.2);
+  assert.ok(s.fiery.fire > 0);
+  s.play(1);
+  assert.equal(s.fiery.fire, 0);
+});
+
+test('fire makes the wolf run away', () => {
+  const s = start();
+  s.wolf.x = s.fiery.x - 220;
+  s.wolf.y = s.fiery.y;
+  holdFire(s, 0.6);
+  assert.equal(s.wolf.mode, 'flee');
+});
+
+test('ice needs fire; melting and collecting every candy wins, then play again', () => {
+  for (const size of ['normal', 'tiny', 'big']) {
+    const s = start();
+    s.wolf.mode = 'flee';
+    s.wolf.timer = 999;
+    s.fiery.size = size;
+    s.play(1);
+    for (const p of s.prizes) {
+      assert.equal(s.fiery.crowned, false);
+      Object.assign(s.fiery, { x: p.x, y: p.y });
+      s.play(0.2);
+      assert.equal(p.got, false, 'still frozen');
+      s.fiery.x = p.x - 100;
+      holdFire(s, 1.3);
+      assert.equal(p.melted, 1, size);
+      s.fiery.x = p.x;
+      s.play(0.1);
+      assert.equal(p.got, true);
+    }
+    assert.equal(s.fiery.crowned, true);
+    const again = s.againButton();
+    s.game.touch(again.x, again.y, 3);
+    assert.ok(s.prizes.every((p) => !p.got && p.melted === 0));
+  }
 });

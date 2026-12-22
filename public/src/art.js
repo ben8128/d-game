@@ -61,7 +61,9 @@ function flameMane(ctx, x, y, time) {
   }
 }
 
-export function drawFiery(ctx, { walk = 0, time = 0, dizzy = false, chewing = false }) {
+export function drawFiery(ctx, {
+  walk = 0, time = 0, dizzy = false, chewing = false, breathing = false, crowned = false,
+}) {
   const bob = Math.abs(Math.sin(walk)) * 4;
   legs(ctx, walk, '#f0762b', 26);
   ctx.save();
@@ -82,9 +84,73 @@ export function drawFiery(ctx, { walk = 0, time = 0, dizzy = false, chewing = fa
   blob(ctx, 36, -55, 17, 12, '#ffe6c2');
   eyes(ctx, 35, -70, 13, dizzy);
   shape(ctx, [[31, -62], [41, -62], [36, -56]], INK);
-  if (chewing) blob(ctx, 36, -49, 7, 4 + Math.sin(time * 25) * 3, '#8f1d2c');
+  if (crowned) drawCrown(ctx, 34, -92, 1);
+  if (breathing) blob(ctx, 38, -49, 9, 8, '#8f1d2c');
+  else if (chewing) blob(ctx, 36, -49, 7, 4 + Math.sin(time * 25) * 3, '#8f1d2c');
   else line(ctx, [[29, -52], [33, -49], [36, -52], [39, -49], [43, -52]], 2.5, INK);
   ctx.restore();
+}
+
+export function drawCrown(ctx, x, y, size) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size, size);
+  shape(ctx, [[-22, 0], [-26, -28], [-11, -14], [0, -34], [11, -14], [26, -28], [22, 0]], '#ffcf24');
+  for (const [px, py, color] of [[-26, -28, '#ff5d8f'], [0, -34, '#4ecdc4'], [26, -28, '#a78bfa']]) {
+    blob(ctx, px, py, 5, 5, color);
+  }
+  ctx.restore();
+}
+
+// The picture on the fire button.
+export function drawFireIcon(ctx) {
+  for (const [size, color] of [[1, '#ff5a2e'], [0.68, '#ffb01f'], [0.36, '#fff3a8']]) {
+    const s = size * 40;
+    const floor = 38 - (1 - size) * 8;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(s * 0.1, floor - s * 2);
+    ctx.bezierCurveTo(s * 0.2, floor - s * 1.4, s, floor - s * 1.2, s * 0.85, floor - s * 0.5);
+    ctx.bezierCurveTo(s * 0.7, floor + s * 0.1, -s * 0.7, floor + s * 0.1, -s * 0.85, floor - s * 0.5);
+    ctx.bezierCurveTo(-s * 0.95, floor - s, -s * 0.6, floor - s * 1.1, -s * 0.5, floor - s * 1.5);
+    ctx.bezierCurveTo(-s * 0.2, floor - s * 1.2, s * 0.05, floor - s * 1.5, s * 0.1, floor - s * 2);
+    ctx.fill();
+  }
+}
+
+// One puff of fire: `age` goes from 0 (just breathed) to 1 (gone).
+export function drawFlame(ctx, { x, y, r }, age) {
+  const size = r * (0.5 + age * 0.9) * (1 - age ** 4);
+  ctx.globalAlpha = 1 - age * 0.6;
+  blob(ctx, x, y, size, size, age < 0.35 ? '#ffb01f' : '#ff5a2e');
+  blob(ctx, x, y, size * 0.55, size * 0.55, age < 0.35 ? '#fff3a8' : '#ffb01f');
+  ctx.globalAlpha = 1;
+}
+
+// The candy to rescue, centered on (x, y).
+export function drawPrize(ctx, x, y, r) {
+  ['#ff5d8f', '#ff9f1c', '#ffd23f', '#7ad67a', '#4ecdc4', '#a78bfa'].forEach((color, i) => {
+    blob(ctx, x, y, r * (1 - i * 0.15), r * (1 - i * 0.15), color);
+  });
+  blob(ctx, x - r * 0.4, y - r * 0.45, r * 0.17, r * 0.12, '#fff', -0.6);
+}
+
+// `melted` goes from 0 (frozen solid) to 1 (free).
+export function drawIce(ctx, melted, time) {
+  const w = 54 - melted * 20;
+  const h = 112 - melted * 45;
+  if (melted) blob(ctx, 0, 0, 45 + melted * 35, 12 + melted * 6, '#9fdcff');
+  drawPrize(ctx, 0, -48, 27);
+  shape(ctx, [[-w, 0], [-w * 0.92, -h * 0.8], [-w * 0.5, -h], [w * 0.6, -h * 0.95], [w, -h * 0.7],
+    [w * 0.95, 0]], 'rgba(120,205,255,0.55)');
+  line(ctx, [[-w * 0.65, -h * 0.35], [-w * 0.6, -h * 0.72]], 6, 'rgba(255,255,255,0.9)');
+  line(ctx, [[w * 0.5, -h * 0.8], [w * 0.7, -h * 0.65]], 5, 'rgba(255,255,255,0.9)');
+  if (melted) {
+    for (const x of [-30, 5, 32]) {
+      const drop = (time * 1.5 + x * 0.13 + 9) % 1;
+      blob(ctx, x, -h * 0.7 * (1 - drop), 4, 6, '#d8f2ff');
+    }
+  }
 }
 
 export function drawWolf(ctx, { walk = 0, time = 0, howling = false, scared = false }) {

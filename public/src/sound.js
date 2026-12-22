@@ -25,6 +25,24 @@ function tone(from, to, seconds, { delay = 0, type = 'triangle', volume = 0.18 }
   osc.stop(start + seconds);
 }
 
+// A soft whoosh, for fire.
+function whoosh(seconds) {
+  if (!audio || audio.state !== 'running') return;
+  const noise = audio.createBuffer(1, Math.ceil(audio.sampleRate * seconds), audio.sampleRate);
+  const data = noise.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  const source = audio.createBufferSource();
+  const filter = audio.createBiquadFilter();
+  const gain = audio.createGain();
+  source.buffer = noise;
+  filter.type = 'lowpass';
+  filter.frequency.value = 900;
+  gain.gain.setValueAtTime(0.25, audio.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + seconds);
+  source.connect(filter).connect(gain).connect(audio.destination);
+  source.start();
+}
+
 const tune = (notes, gap, seconds) =>
   notes.forEach((n, i) => tone(n, n, seconds, { delay: i * gap }));
 
@@ -34,6 +52,10 @@ export const sounds = {
     tone(380, 200, 0.08, { delay: 0.1 });
     tone(520, 780, 0.12, { delay: 0.2 });
   },
+  fire: () => whoosh(0.45),
+  melt: () => tune([1175, 988, 1319], 0.07, 0.2),
+  prize: () => tune([659, 784, 1047, 1319], 0.09, 0.3),
+  party: () => tune([523, 523, 523, 698, 880, 784, 880, 1047], 0.15, 0.4),
   power: () => tune([392, 494, 587, 784, 988], 0.08, 0.3),
   shrink: () => tone(400, 1400, 0.35),
   grow: () => tone(300, 70, 0.6, { volume: 0.3 }),
