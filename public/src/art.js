@@ -228,7 +228,7 @@ export function drawTreat(ctx, { color, kind }) {
   }
 }
 
-export function drawDecor(ctx, { kind, color, size, wobble }) {
+export function drawDecor(ctx, { kind, color, size, wobble, eaten }) {
   ctx.save();
   ctx.scale(size * (1 + wobble), size * (1 - wobble));
   if (kind === 'lollipop') {
@@ -254,10 +254,12 @@ export function drawDecor(ctx, { kind, color, size, wobble }) {
     shape(ctx, [[-32, -85], [32, -85], [0, 0]], '#e0a45c');
     line(ctx, [[-20, -82], [7, -18]], 3, '#b97b38');
     line(ctx, [[20, -82], [-7, -18]], 3, '#b97b38');
-    blob(ctx, -17, -98, 28, 26, '#fffaf0');
-    blob(ctx, 17, -98, 28, 26, color);
-    blob(ctx, 0, -128, 28, 26, '#ffc2d9');
-    blob(ctx, 0, -157, 8, 8, '#e8264f');
+    if (eaten <= 0) {
+      blob(ctx, -17, -98, 28, 26, '#fffaf0');
+      blob(ctx, 17, -98, 28, 26, color);
+      blob(ctx, 0, -128, 28, 26, '#ffc2d9');
+      blob(ctx, 0, -157, 8, 8, '#e8264f');
+    }
   }
   ctx.restore();
 }

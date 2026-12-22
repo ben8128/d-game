@@ -165,3 +165,24 @@ test('ice needs fire; melting and collecting every candy wins, then play again',
     assert.ok(s.prizes.every((p) => !p.got && p.melted === 0));
   }
 });
+
+test('ice cream makes Fiery invisible to the wolf, and wears off', () => {
+  const s = start();
+  const cone = s.decor.find((d) => d.kind === 'iceCream' && s.fiery.y - d.y === 190);
+  s.play(1);
+  // Tap the scoops: the camera looks 40 above Fiery's feet.
+  const scale = 820 / 720;
+  s.game.touch(590 + 60 * scale, 410 + (40 - 190 - 110) * scale, 1);
+  s.game.release(1);
+  s.play(1.5);
+  assert.ok(s.fiery.invisible > 0);
+  assert.ok(cone.eaten > 0);
+  Object.assign(s.fiery, { x: 1000, y: 1500 });
+  Object.assign(s.wolf, { x: 1090, y: 1500, mode: 'wander' });
+  for (let i = 0; i < 120; i++) {
+    s.game.update(1 / 60);
+    assert.equal(s.wolf.mode, 'wander');
+  }
+  s.play(10);
+  assert.equal(s.fiery.invisible, 0);
+});

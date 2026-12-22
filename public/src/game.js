@@ -25,6 +25,7 @@ const FIERY_WINS = 0.85; // "Fiery normally wins"
 const WOLF_RESTS = 9; // after a tackle, before it hunts again
 const HOWL_EVERY = 16;
 const REGROW = 10;
+const INVISIBLE_SECONDS = 10; // after eating ice cream; the wolf can't see him
 const BUTTON = 62;
 
 // How to win: melt the ice with fire and collect every rainbow candy inside.
@@ -48,7 +49,7 @@ export function createGame({ random = Math.random } = {}) {
   const fiery = {
     x: WORLD.w / 2, y: WORLD.h / 2, facing: 1, walk: 0,
     size: 'normal', scale: 1, hasPower: false, dizzy: 0, chewing: 0,
-    fire: 0, crowned: false,
+    fire: 0, crowned: false, invisible: 0,
   };
   const wolf = {
     x: fiery.x + 1000, y: fiery.y - 500, facing: -1, walk: 0,
@@ -66,8 +67,13 @@ export function createGame({ random = Math.random } = {}) {
   }));
   const decor = Array.from({ length: 75 }, () => ({
     ...spot(), kind: pick(['lollipop', 'gumdrop', 'gumdrop', 'iceCream']),
-    color: pick(COLORS), size: 0.75 + random() * 0.6, wobble: 0, shaking: 0, touching: false,
+    color: pick(COLORS), size: 0.75 + random() * 0.6, wobble: 0, shaking: 0, touching: false, eaten: 0,
   })).filter((d) => distance(d, fiery) > 220 && !nearPrize(d, 230));
+  // One ice cream is always close to the start.
+  decor.push({
+    x: fiery.x + 60, y: fiery.y - 190, kind: 'iceCream', color: '#4ecdc4',
+    size: 1, wobble: 0, shaking: 0, touching: false, eaten: 0,
+  });
   const treats = Array.from({ length: 62 }, (_, i) => ({
     ...spot(), color: pick(COLORS), kind: Math.floor(random() * 3), special: i < 7, gone: 0,
   })).filter((t) => distance(t, fiery) > 150 && !nearPrize(t, 110));
@@ -135,6 +141,10 @@ export function createGame({ random = Math.random } = {}) {
     fiery.scale += (SIZES[fiery.size].scale - fiery.scale) * Math.min(1, dt * 7);
     fiery.chewing = Math.max(0, fiery.chewing - dt);
     fiery.dizzy = Math.max(0, fiery.dizzy - dt);
+    if (fiery.invisible) {
+      fiery.invisible = Math.max(0, fiery.invisible - dt);
+      if (!fiery.invisible) sounds.appear();
+    }
     if (wolf.mode === 'tackle' || fiery.dizzy) {
       fiery.fire = 0;
       return;
@@ -175,7 +185,16 @@ export function createGame({ random = Math.random } = {}) {
       }
     }
     for (const d of decor) {
-      const touching = distance(d, fiery) < 50 * d.size + 15 * fiery.scale;
+      const iceCream = d.kind === 'iceCream';
+      // Ice cream has a long reach, so touching the scoops at the top works.
+      const touching = distance(d, fiery) < (iceCream ? 95 : 50) * d.size + 15 * fiery.scale;
+      if (iceCream && touching && !d.touching && d.eaten <= 0) {
+        d.eaten = REGROW;
+        fiery.chewing = 0.6;
+        fiery.invisible = INVISIBLE_SECONDS;
+        sounds.vanish();
+        sparkle(d.x, d.y - 110 * d.size, 25, ['#fff', '#ffc2d9', '#c9f2df']);
+      }
       if (touching && !d.touching) {
         d.shaking = 0.8;
         sounds.bounce();
@@ -280,7 +299,7 @@ export function createGame({ random = Math.random } = {}) {
       wolf.mode = 'wander';
       wolf.goal = null;
     } else if (wolf.mode !== 'flee') {
-      const sees = fiery.size === 'normal' && !fiery.dizzy && far < WOLF_SEES;
+      const sees = fiery.size === 'normal' && !fiery.dizzy && !fiery.invisible && far < WOLF_SEES;
       if (wolf.mode === 'chase' && !sees) wolf.goal = null;
       wolf.mode = sees ? 'chase' : 'wander';
     }
@@ -348,10 +367,16 @@ export function createGame({ random = Math.random } = {}) {
       add(wolf, 1, 44, () => art.drawWolf(ctx, {
         walk: wolf.walk, time, howling: wolf.howling > 0, scared: wolf.mode === 'flee',
       }), wolf.facing);
-      add(fiery, fiery.scale, 42, () => art.drawFiery(ctx, {
-        walk: fiery.walk, time, dizzy: fiery.dizzy > 0, chewing: fiery.chewing > 0,
-        breathing: fiery.fire > 0, crowned: fiery.crowned,
-      }), fiery.facing);
+      const seeThrough = fiery.invisible > 0;
+      add(fiery, fiery.scale, seeThrough ? 0 : 42, () => {
+        // Just visible enough to steer; he flickers when it is about to end.
+        const ending = fiery.invisible < 2 && Math.sin(time * 18) > 0;
+        if (seeThrough) ctx.globalAlpha = ending ? 0.6 : 0.25;
+        art.drawFiery(ctx, {
+          walk: fiery.walk, time, dizzy: fiery.dizzy > 0, chewing: fiery.chewing > 0,
+          breathing: fiery.fire > 0, crowned: fiery.crowned,
+        });
+      }, fiery.facing);
     }
     things.sort((a, b) => a.y - b.y);
     for (const t of things) {
@@ -495,7 +520,7 @@ export function createGame({ random = Math.random } = {}) {
 
   return {
     // For tests.
-    state: { fiery, wolf, treats, prizes, weather, WORLD, button, fireButton, againButton },
+    state: { fiery, wolf, treats, decor, prizes, weather, WORLD, button, fireButton, againButton },
 
     resize(w, h) {
       width = Math.max(1, w);
@@ -548,6 +573,7 @@ export function createGame({ random = Math.random } = {}) {
       }
       for (const d of decor) {
         d.shaking = Math.max(0, d.shaking - dt);
+        d.eaten = Math.max(0, d.eaten - dt);
         d.wobble = Math.sin(d.shaking * 28) * d.shaking * 0.22;
       }
       for (let i = sparks.length - 1; i >= 0; i--) {
