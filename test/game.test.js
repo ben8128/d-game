@@ -186,3 +186,48 @@ test('ice cream makes Fiery invisible to the wolf, and wears off', () => {
   s.play(10);
   assert.equal(s.fiery.invisible, 0);
 });
+
+function wolfNear(s, gap) {
+  Object.assign(s.wolf, { x: s.fiery.x + gap, y: s.fiery.y, howlIn: 99, throwIn: 0 });
+}
+
+test('the wolf throws a storm ball that makes Fiery dizzy, but not twice in a row', () => {
+  const s = start();
+  wolfNear(s, 400);
+  s.play(0.5);
+  assert.ok(s.wolf.charging > 0, 'a warning first');
+  assert.equal(s.storms.length, 0);
+  s.play(0.5);
+  assert.equal(s.storms.length, 1);
+  s.play(1.3);
+  assert.ok(s.fiery.dizzy > 0);
+  assert.ok(s.fiery.shield > s.fiery.dizzy);
+  assert.equal(s.storms.length, 0);
+});
+
+test('Fiery can run away from a storm ball, or burn it up', () => {
+  const runner = start();
+  wolfNear(runner, 400);
+  runner.play(1);
+  runner.game.touch(590, 780, 1);
+  runner.play(1.5);
+  assert.equal(runner.fiery.shield, 0, 'dodged');
+
+  const burner = start();
+  wolfNear(burner, 460);
+  burner.play(1);
+  assert.equal(burner.storms.length, 1);
+  holdFire(burner, 1.5);
+  assert.equal(burner.storms.length, 0);
+  assert.equal(burner.fiery.shield, 0, 'burned before it hit');
+});
+
+test('the wolf does not throw at tiny or invisible Fiery', () => {
+  for (const change of [{ size: 'tiny' }, { invisible: 5 }]) {
+    const s = start();
+    Object.assign(s.fiery, change);
+    wolfNear(s, 400);
+    s.play(3);
+    assert.equal(s.storms.length + s.wolf.charging + s.fiery.shield, 0);
+  }
+});

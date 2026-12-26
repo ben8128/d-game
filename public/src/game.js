@@ -24,6 +24,11 @@ const TACKLE_SECONDS = 2;
 const FIERY_WINS = 0.85; // "Fiery normally wins"
 const WOLF_RESTS = 9; // after a tackle, before it hunts again
 const HOWL_EVERY = 16;
+const THROW_EVERY = 4; // storm balls, while the wolf is chasing
+const THROW_WARNING = 0.8; // the ball grows over his head first, so there is time to run
+const THROW_FROM = 170; // closer than this, he tackles instead
+const STORM_SPEED = 270; // slower than Fiery, so he can get away
+const SHIELD_SECONDS = 3; // after a hit, before another ball can hit
 const REGROW = 10;
 const INVISIBLE_SECONDS = 10; // after eating ice cream; the wolf can't see him
 const BUTTON = 62;
@@ -49,11 +54,12 @@ export function createGame({ random = Math.random } = {}) {
   const fiery = {
     x: WORLD.w / 2, y: WORLD.h / 2, facing: 1, walk: 0,
     size: 'normal', scale: 1, hasPower: false, dizzy: 0, chewing: 0,
-    fire: 0, crowned: false, invisible: 0,
+    fire: 0, crowned: false, invisible: 0, shield: 0,
   };
   const wolf = {
     x: fiery.x + 1000, y: fiery.y - 500, facing: -1, walk: 0,
     mode: 'wander', timer: 0, goal: null, howlIn: 10, howling: 0, heat: 0,
+    throwIn: 1.5, charging: 0,
   };
   const weather = createWeather(random);
 
@@ -82,6 +88,7 @@ export function createGame({ random = Math.random } = {}) {
 
   const sparks = [];
   const flames = [];
+  const storms = [];
   const camera = { x: fiery.x, y: fiery.y, zoom: 1 };
   let width = 1;
   let height = 1;
@@ -141,6 +148,7 @@ export function createGame({ random = Math.random } = {}) {
     fiery.scale += (SIZES[fiery.size].scale - fiery.scale) * Math.min(1, dt * 7);
     fiery.chewing = Math.max(0, fiery.chewing - dt);
     fiery.dizzy = Math.max(0, fiery.dizzy - dt);
+    fiery.shield = Math.max(0, fiery.shield - dt);
     if (fiery.invisible) {
       fiery.invisible = Math.max(0, fiery.invisible - dt);
       if (!fiery.invisible) sounds.appear();
@@ -203,9 +211,9 @@ export function createGame({ random = Math.random } = {}) {
     }
   }
 
-  // Fire aims itself at the closest ice or wolf, so little fingers needn't.
+  // Fire aims itself at the closest ice, storm ball or wolf, so little fingers needn't.
   function fireTarget() {
-    const all = prizes.filter((p) => p.melted < 1);
+    const all = [...prizes.filter((p) => p.melted < 1), ...storms];
     if (wolf.mode !== 'flee') all.push(wolf);
     return all
       .filter((t) => distance(t, fiery) < reachOfFire())
@@ -241,7 +249,7 @@ export function createGame({ random = Math.random } = {}) {
         sounds.shrink();
         sparkle(wolf.x, wolf.y - 50, 25, ['#ffb3dc', '#9fdcff', '#fff']);
       }
-    } else if (aim) {
+    } else if (prizes.includes(aim)) {
       aim.melted = Math.min(1, aim.melted + dt / MELT_SECONDS);
       if (aim.melted === 1) {
         sounds.melt();
@@ -269,6 +277,52 @@ export function createGame({ random = Math.random } = {}) {
       fiery.dizzy = 1.6;
     }
     target = null;
+  }
+
+  function updateStorms(dt) {
+    for (let i = storms.length - 1; i >= 0; i--) {
+      const s = storms[i];
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.life -= dt;
+      const burned = flames.some((f) => Math.hypot(f.x - s.x, f.y - (s.y - 45)) < 45);
+      const hit = !burned && wolf.mode !== 'tackle' && !fiery.shield && !fiery.invisible
+        && distance(s, fiery) < 38 + 14 * fiery.scale;
+      if (burned) sounds.fizzle();
+      if (hit) {
+        fiery.dizzy = 1.2;
+        fiery.shield = SHIELD_SECONDS;
+        target = null;
+        sounds.dizzy();
+      }
+      if (burned || hit || s.life <= 0) {
+        sparkle(s.x, s.y - 45, 16, ['#fff', '#a3b1f5', '#d8f2ff']);
+        storms.splice(i, 1);
+      }
+    }
+  }
+
+  // True while he is busy getting a storm ball ready.
+  function throwStorm(dt, far) {
+    if (wolf.charging) {
+      wolf.charging = Math.max(0, wolf.charging - dt);
+      if (wolf.charging) return true;
+      const x = wolf.x + 30 * wolf.facing;
+      const angle = Math.atan2(fiery.y - wolf.y, fiery.x - x);
+      storms.push({
+        x, y: wolf.y, life: 2.5,
+        vx: Math.cos(angle) * STORM_SPEED, vy: Math.sin(angle) * STORM_SPEED,
+      });
+      wolf.throwIn = THROW_EVERY;
+      sounds.throw();
+      return false;
+    }
+    wolf.throwIn -= dt;
+    if (wolf.throwIn > 0 || far < THROW_FROM) return false;
+    wolf.charging = THROW_WARNING;
+    wolf.facing = Math.sign(fiery.x - wolf.x) || 1;
+    sounds.charge();
+    return true;
   }
 
   function updateWolf(dt) {
@@ -304,8 +358,9 @@ export function createGame({ random = Math.random } = {}) {
       wolf.mode = sees ? 'chase' : 'wander';
     }
 
+    if (wolf.mode !== 'chase') wolf.charging = 0;
     if (wolf.mode === 'chase') {
-      run(wolf, fiery, WOLF_SPEED, dt);
+      if (!throwStorm(dt, far)) run(wolf, fiery, WOLF_SPEED, dt);
       if (distance(wolf, fiery) < TACKLE_REACH) {
         wolf.mode = 'tackle';
         wolf.timer = TACKLE_SECONDS;
@@ -365,7 +420,8 @@ export function createGame({ random = Math.random } = {}) {
         () => art.drawTackle(ctx, time));
     } else {
       add(wolf, 1, 44, () => art.drawWolf(ctx, {
-        walk: wolf.walk, time, howling: wolf.howling > 0, scared: wolf.mode === 'flee',
+        walk: wolf.walk, time, howling: wolf.howling > 0 || wolf.charging > 0,
+        scared: wolf.mode === 'flee',
       }), wolf.facing);
       const seeThrough = fiery.invisible > 0;
       add(fiery, fiery.scale, seeThrough ? 0 : 42, () => {
@@ -386,6 +442,11 @@ export function createGame({ random = Math.random } = {}) {
       art.drawShadow(ctx, t.shadow);
       t.paint();
       ctx.restore();
+    }
+    for (const s of storms) art.drawStorm(ctx, s.x, s.y - 45, 1, time);
+    if (wolf.charging) {
+      const grown = 1 - wolf.charging / THROW_WARNING;
+      art.drawStorm(ctx, wolf.x + 25 * wolf.facing, wolf.y - 165, 0.2 + grown * 0.8, time);
     }
     for (const f of flames) art.drawFlame(ctx, f, f.age / f.life);
     if (fiery.dizzy) {
@@ -520,7 +581,7 @@ export function createGame({ random = Math.random } = {}) {
 
   return {
     // For tests.
-    state: { fiery, wolf, treats, decor, prizes, weather, WORLD, button, fireButton, againButton },
+    state: { fiery, wolf, treats, decor, storms, prizes, weather, WORLD, button, fireButton, againButton },
 
     resize(w, h) {
       width = Math.max(1, w);
@@ -561,6 +622,7 @@ export function createGame({ random = Math.random } = {}) {
       time += dt;
       updateFiery(dt);
       updateWolf(dt);
+      updateStorms(dt);
       updateCamera(dt);
       weather.update(dt, width, height);
       party = Math.max(0, party - dt);

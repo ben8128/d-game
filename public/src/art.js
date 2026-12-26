@@ -127,6 +127,30 @@ export function drawFlame(ctx, { x, y, r }, age) {
   ctx.globalAlpha = 1;
 }
 
+// The wolf's attack: a little ball of stormy weather, centered on (x, y).
+export function drawStorm(ctx, x, y, size, time) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size, size);
+  ctx.rotate(time * 6);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * TAU;
+    blob(ctx, Math.cos(a) * 20, Math.sin(a) * 20, 15, 15, i % 2 ? '#7f8fe0' : '#a3b1f5');
+  }
+  blob(ctx, 0, 0, 22, 22, '#6474cf');
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let a = 0; a < 9; a += 0.3) ctx.lineTo(Math.cos(a) * a * 2.2, Math.sin(a) * a * 2.2);
+  ctx.stroke();
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * TAU;
+    blob(ctx, Math.cos(a) * 42, Math.sin(a) * 42, 4, 4, '#fff');
+  }
+  ctx.restore();
+}
+
 // The candy to rescue, centered on (x, y).
 export function drawPrize(ctx, x, y, r) {
   ['#ff5d8f', '#ff9f1c', '#ffd23f', '#7ad67a', '#4ecdc4', '#a78bfa'].forEach((color, i) => {

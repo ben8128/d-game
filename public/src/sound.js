@@ -52,6 +52,9 @@ export const sounds = {
     tone(380, 200, 0.08, { delay: 0.1 });
     tone(520, 780, 0.12, { delay: 0.2 });
   },
+  charge: () => tone(160, 640, 0.7, { type: 'sine' }),
+  throw: () => tone(700, 260, 0.35),
+  fizzle: () => tone(600, 1500, 0.2),
   fire: () => whoosh(0.45),
   melt: () => tune([1175, 988, 1319], 0.07, 0.2),
   prize: () => tune([659, 784, 1047, 1319], 0.09, 0.3),

@@ -14,6 +14,7 @@ where possible. Blank means not decided yet; only the director fills it in.
 | How does Fiery use his fire? | A button makes him breathe fire. It melts ice and makes the wolf run away. |
 | What gets in the way? | A cotton candy wolf. (Heard as "a candy floss. Off." They are "very good enemies": they "just start tackling, but Fiery normally wins because the wolf doesn't have much powers". The wolf's only power is changing the weather. "He can do every kind of weather, even other silly weathers.") |
 | How do you win? | Asked for "a point of the game, like winner or something". Our idea: melt the ice with fire and collect all five rainbow candies. |
+| How does the wolf fight? | "The wolf can also attack." (Our idea: he throws storm balls, because his power is weather. Fiery can run away from them or burn them up.) |
 | What happens when you win? | Our idea: Fiery gets a crown and a star party, and can play again. |
 | What does it sound like? | |
 | What is the game called? | Not decided. Working title: Fiery the Fire Tiger. |
